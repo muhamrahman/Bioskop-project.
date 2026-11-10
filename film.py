@@ -1,5 +1,4 @@
 """film.py - Class Film dan validasi data film.
-Penanggung jawab: Shandi Rezki Fitra
 """
 
 
