@@ -1,8 +1,4 @@
-"""Sistem Pemesanan Tiket Bioskop (CLI) - titik masuk program.
-
-Jalankan  : python main.py
-Mode demo : python main.py --demo
-"""
+"""Sistem Pemesanan Tiket Bioskop (CLI) - titik masuk program."""
 
 import sys
 from datetime import datetime, timedelta
@@ -15,9 +11,15 @@ from pemesanan import Pemesanan
 from tiket import JENIS_TIKET, TiketPremier, TiketWeekend, rupiah
 
 
+# Harga dasar tetap untuk semua jadwal/jam tayang.
+# Hasil polimorfisme hitung_harga():
+#   Reguler = 50.000, Premier = 50.000 + 15.000 = 65.000, Weekend = 50.000 + 20% = 60.000
+HARGA_DASAR = 50000
+
+
 # penyimpan data (di memori)
 class Bioskop:
-    """Menyimpan film, studio, jadwal, dan pelanggan (list/dict, tanpa database)."""
+    """Menyimpan film, studio, jadwal, dan pelanggan."""
 
     def __init__(self):
         self.daftar_film = []
@@ -37,7 +39,7 @@ class Bioskop:
         self.daftar_studio.append(studio)
         return studio
 
-    def tambah_jadwal(self, film, studio, waktu_mulai, harga_dasar):
+    def tambah_jadwal(self, film, studio, waktu_mulai, harga_dasar=HARGA_DASAR):
         """Buat jadwal baru. Ditolak jika bentrok dengan jadwal lain di studio sama."""
         baru = Jadwal(f"J{self._no_jadwal + 1:02d}", film, studio, waktu_mulai, harga_dasar)
         for lama in self.daftar_jadwal:
@@ -68,7 +70,7 @@ class Bioskop:
 
 
 def isi_data_awal(bioskop, sekarang=None):
-    """Data contoh supaya program langsung bisa dicoba (hanya film HAMKA)."""
+    """Data contoh supaya program langsung bisa dicoba (film HAMKA)."""
     sekarang = sekarang or datetime.now()
     besok = (sekarang + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
     sabtu = besok + timedelta(days=(5 - besok.weekday()) % 7)
@@ -80,11 +82,11 @@ def isi_data_awal(bioskop, sekarang=None):
     s2 = bioskop.tambah_studio("Studio 2", "VIP", 4, 6)
     s3 = bioskop.tambah_studio("Studio 3", "IMAX", 6, 10)
 
-    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=13), 40000)
-    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=16), 45000)
-    bioskop.tambah_jadwal(hamka, s2, besok.replace(hour=19), 60000)
-    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=15), 55000)
-    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=19), 65000)
+    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=13))
+    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=16))
+    bioskop.tambah_jadwal(hamka, s2, besok.replace(hour=19))
+    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=15))
+    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=19))
 
 
 # ====================== fungsi bantu tampilan & input ======================
@@ -157,7 +159,8 @@ def tambah_jadwal_interaktif(bioskop):
         waktu = datetime.strptime(teks, "%d-%m-%Y %H:%M")
     except ValueError:
         raise ValueError("Format waktu salah. Contoh: 05-12-2026 19:30")
-    harga = tanya_int("Harga dasar (Rp)  : ")
+    teks_harga = tanya(f"Harga dasar (Rp) [{HARGA_DASAR}]: ")
+    harga = int(teks_harga) if teks_harga else HARGA_DASAR
     jadwal = bioskop.tambah_jadwal(film, studio, waktu, harga)
     print(f"Jadwal ditambahkan: {jadwal}")
 
@@ -222,9 +225,9 @@ def pesan_interaktif(bioskop, pelanggan):
     jadwal.tampilkan_denah()
     kode_kursi = [k for k in tanya("Kursi (pisahkan koma, mis. A1,A2): ").replace(" ", "").split(",") if k]
     print("\nJenis tiket:")
-    print(f"  reguler : harga dasar ({rupiah(jadwal.harga_dasar)})")
-    print(f"  premier : harga dasar + {rupiah(TiketPremier.BIAYA_DEFAULT)}")
-    print(f"  weekend : harga dasar + {TiketWeekend.PERSEN_DEFAULT}% (hanya Sabtu/Minggu)")
+    print(f"  reguler : {rupiah(_pratinjau_harga(jadwal, ['x'], 'reguler'))}")
+    print(f"  premier : {rupiah(_pratinjau_harga(jadwal, ['x'], 'premier'))}")
+    print(f"  weekend : {rupiah(_pratinjau_harga(jadwal, ['x'], 'weekend'))} (hanya Sabtu/Minggu)")
     jenis = tanya("Jenis tiket [reguler]: ").lower() or "reguler"
     if jenis not in JENIS_TIKET:
         raise ValueError(f"Jenis tiket harus salah satu dari: {', '.join(JENIS_TIKET)}.")
@@ -342,12 +345,12 @@ def jalankan_demo():
     # Film 17+ khusus untuk menguji batas usia (hanya ada di mode demo)
     film_dewasa = bioskop.tambah_film("Malam Mencekam", "Horor", 105, 17)
     j_dewasa = bioskop.tambah_jadwal(film_dewasa, studio2,
-                                     j3.waktu_mulai.replace(hour=22), 60000)
+                                     j3.waktu_mulai.replace(hour=22))
 
     coba("Admin: tambah jadwal bentrok (Studio 1, jam 14:00, film durasi 116m)",
-         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai + timedelta(hours=1), 40000))
+         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai + timedelta(hours=1)))
     coba("Admin: tambah jadwal studio sama, jam kosong (22:00)",
-         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai.replace(hour=22), 40000))
+         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai.replace(hour=22)))
 
     j1.tampilkan_denah()
     pm = coba("Pelanggan: pesan A5 dan A6 tiket reguler",
