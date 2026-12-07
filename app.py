@@ -15,7 +15,10 @@ from flask import (Flask, flash, redirect, render_template, request,
                    session, url_for)
 from jinja2 import DictLoader
 
-from main import Bioskop, isi_data_awal
+try:
+    from main import Bioskop, isi_data_awal   # jika main.py diganti nama jadi sistem.py
+except ImportError:
+    from main import Bioskop, isi_data_awal
 from tiket import TiketPremier, TiketWeekend, rupiah
 
 app = Flask(__name__)
@@ -294,8 +297,7 @@ def admin_jadwal():
             waktu = datetime.strptime(request.form.get("waktu", ""), "%Y-%m-%dT%H:%M")
         except ValueError:
             raise ValueError("Isi tanggal dan jam mulai dengan lengkap.")
-        harga = ke_int(request.form.get("harga", ""), "Harga dasar")
-        j = bioskop.tambah_jadwal(film, studio, waktu, harga)
+        j = bioskop.tambah_jadwal(film, studio, waktu)   # harga dasar tetap Rp50.000
         flash(f"Jadwal {j.kode} ditambahkan untuk {film.judul}.", "ok")
     except IndexError:
         flash("Film atau studio tidak valid.", "error")
@@ -313,7 +315,7 @@ CSS = r"""
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:var(--beludru);color:var(--teks);
+body{margin:0;padding-bottom:56px;background:var(--beludru);color:var(--teks);
   font-family:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.55}
 a{color:var(--emas)}
 :focus-visible{outline:2px solid var(--emas);outline-offset:2px}
@@ -493,8 +495,7 @@ td.angka,th.angka{text-align:right}
 .pesanan-kepala span{color:var(--redup);font-size:.93rem}
 .tumpuk{display:grid;gap:14px}
 
-footer{padding:34px 5vw 44px;color:var(--redup);font-size:.88rem;border-top:1px solid var(--garis);margin-top:50px}
-@media print{.nav,footer,.pesan,.tombol{display:none!important}body{background:#fff}.stub{break-inside:avoid}}
+@media print{.nav,.pesan,.tombol{display:none!important}body{background:#fff}.stub{break-inside:avoid}}
 """
 
 BASE = r"""<!doctype html>
@@ -502,7 +503,7 @@ BASE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block judul %}Bioskop Kita{% endblock %}</title>
+<title>{% block judul %}Cahaya Sinema{% endblock %}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Limelight&display=swap" rel="stylesheet">
@@ -510,7 +511,7 @@ BASE = r"""<!doctype html>
 </head>
 <body>
 <header class="nav">
-  <a class="merek" href="{{ url_for('index') }}">Bioskop Kita</a>
+  <a class="merek" href="{{ url_for('index') }}">Cahaya Sinema</a>
   <a class="tautan" href="{{ url_for('index') }}">Jadwal</a>
   {% if admin %}
     <a class="tautan" href="{{ url_for('admin') }}">Kelola film dan jadwal</a>
@@ -535,7 +536,6 @@ BASE = r"""<!doctype html>
   {% endfor %}
 {% endwith %}
 {% block isi %}{% endblock %}
-<footer>Data disimpan di memori. Jika server dimatikan, semua pemesanan dan pelanggan akan hilang.</footer>
 </body>
 </html>"""
 
@@ -567,7 +567,7 @@ MAKRO = r"""
 """
 
 BERANDA = r"""{% extends 'base.html' %}
-{% block judul %}Jadwal tayang | Bioskop Kita{% endblock %}
+{% block judul %}Jadwal tayang | Cahaya Sinema{% endblock %}
 {% block isi %}
 <section class="tirai">
   <div class="papan">
@@ -623,7 +623,7 @@ BERANDA = r"""{% extends 'base.html' %}
 {% endblock %}"""
 
 MASUK = r"""{% extends 'base.html' %}
-{% block judul %}Masuk | Bioskop Kita{% endblock %}
+{% block judul %}Masuk | Cahaya Sinema{% endblock %}
 {% block isi %}
 <section class="bagian">
 {% if peran == 'pelanggan' %}
@@ -770,7 +770,7 @@ KURSI = r"""{% extends 'base.html' %}
 
 PEMESANAN = r"""{% extends 'base.html' %}
 {% from 'makro.html' import tiket_stub %}
-{% block judul %}Tiket {{ pm.id_pemesanan }} | Bioskop Kita{% endblock %}
+{% block judul %}Tiket {{ pm.id_pemesanan }} | Cahaya Sinema{% endblock %}
 {% block isi %}
 <section class="bagian">
   <h2 class="judul">Tiket Anda siap</h2>
@@ -787,7 +787,7 @@ PEMESANAN = r"""{% extends 'base.html' %}
 
 RIWAYAT = r"""{% extends 'base.html' %}
 {% from 'makro.html' import tiket_stub %}
-{% block judul %}Tiket saya | Bioskop Kita{% endblock %}
+{% block judul %}Tiket saya | Cahaya Sinema{% endblock %}
 {% block isi %}
 <section class="bagian">
   <h2 class="judul">Tiket saya</h2>
@@ -810,7 +810,7 @@ RIWAYAT = r"""{% extends 'base.html' %}
 {% endblock %}"""
 
 ADMIN = r"""{% extends 'base.html' %}
-{% block judul %}Admin | Bioskop Kita{% endblock %}
+{% block judul %}Admin | Cahaya Sinema{% endblock %}
 {% block isi %}
 <section class="bagian">
   <h2 class="judul">Kelola film dan jadwal</h2>
@@ -834,7 +834,7 @@ ADMIN = r"""{% extends 'base.html' %}
 
     <form class="kartu" method="post" action="{{ url_for('admin_jadwal') }}">
       <h2>Tambah jadwal</h2>
-      <p class="sub">Pilih film, studio, dan waktu mulai.</p>
+      <p class="sub">Pilih film, studio, dan waktu mulai. Harga tiket sama untuk semua jam: Reguler Rp50.000, Premier Rp65.000, Weekend Rp60.000.</p>
       <label class="f">Film
         <select name="film" required>
           {% for f in bioskop_film %}<option value="{{ loop.index0 }}">{{ f.judul }} ({{ f.durasi }} menit)</option>{% endfor %}
@@ -843,10 +843,7 @@ ADMIN = r"""{% extends 'base.html' %}
         <select name="studio" required>
           {% for s in bioskop_studio %}<option value="{{ loop.index0 }}">{{ s.nama }}, {{ s.tipe }} ({{ s.total_kursi() }} kursi)</option>{% endfor %}
         </select></label>
-      <div class="baris-form">
-        <label class="f">Waktu mulai <input type="datetime-local" name="waktu" required></label>
-        <label class="f">Harga dasar (Rp) <input type="number" name="harga" min="0" step="1000" value="50000" required></label>
-      </div>
+      <label class="f">Waktu mulai <input type="datetime-local" name="waktu" required></label>
       <button class="tombol penuh">Simpan jadwal</button>
     </form>
   </div>
@@ -854,7 +851,7 @@ ADMIN = r"""{% extends 'base.html' %}
   <h2 class="judul" style="margin-top:46px;margin-bottom:16px;font-size:1.35rem">Semua jadwal</h2>
   <div class="kartu gulung">
     <table>
-      <thead><tr><th>Kode</th><th>Film</th><th>Studio</th><th>Tayang</th><th class="angka">Harga dasar</th><th class="angka">Kursi kosong</th><th>Status</th></tr></thead>
+      <thead><tr><th>Kode</th><th>Film</th><th>Studio</th><th>Tayang</th><th class="angka">Harga reguler</th><th class="angka">Kursi kosong</th><th>Status</th></tr></thead>
       <tbody>
         {% for j in semua %}
           <tr>
