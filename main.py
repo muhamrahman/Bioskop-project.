@@ -1,20 +1,18 @@
-"""Sistem Pemesanan Tiket Bioskop (CLI) - titik masuk program."""
+"""Sistem Pemesanan Tiket Bioskop (CLI) - titik masuk program.
+
+Harga tiket per kursi:
+  Studio Reguler  : Rp50.000 hari biasa, Rp65.000 Sabtu/Minggu
+  Studio Premiere : Rp60.000 hari biasa, Rp100.000 Sabtu/Minggu
+"""
 
 import sys
 from datetime import datetime, timedelta
 
 from film import Film
-from studio import Studio
+from studio import Studio, HARGA_TIKET
 from jadwal import Jadwal
 from pelanggan import Pelanggan
-from pemesanan import Pemesanan
-from tiket import JENIS_TIKET, TiketPremier, TiketWeekend, rupiah
-
-
-# Harga dasar tetap untuk semua jadwal/jam tayang.
-# Hasil polimorfisme hitung_harga():
-#   Reguler = 50.000, Premier = 50.000 + 15.000 = 65.000, Weekend = 50.000 + 20% = 60.000
-HARGA_DASAR = 50000
+from tiket import rupiah
 
 
 # penyimpan data (di memori)
@@ -39,9 +37,9 @@ class Bioskop:
         self.daftar_studio.append(studio)
         return studio
 
-    def tambah_jadwal(self, film, studio, waktu_mulai, harga_dasar=HARGA_DASAR):
+    def tambah_jadwal(self, film, studio, waktu_mulai):
         """Buat jadwal baru. Ditolak jika bentrok dengan jadwal lain di studio sama."""
-        baru = Jadwal(f"J{self._no_jadwal + 1:02d}", film, studio, waktu_mulai, harga_dasar)
+        baru = Jadwal(f"J{self._no_jadwal + 1:02d}", film, studio, waktu_mulai)
         for lama in self.daftar_jadwal:
             if baru.bentrok_dengan(lama):
                 raise ValueError(
@@ -79,14 +77,16 @@ def isi_data_awal(bioskop, sekarang=None):
     hamka = bioskop.tambah_film("HAMKA: AWAL MULA (VOL 3)", "Drama", 116, 0)
 
     s1 = bioskop.tambah_studio("Studio 1", "Reguler", 5, 8)
-    s2 = bioskop.tambah_studio("Studio 2", "VIP", 4, 6)
-    s3 = bioskop.tambah_studio("Studio 3", "IMAX", 6, 10)
+    s2 = bioskop.tambah_studio("Studio 2", "Reguler", 4, 6)
+    s3 = bioskop.tambah_studio("Studio 3", "Premiere", 6, 10)
 
-    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=13))
-    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=16))
-    bioskop.tambah_jadwal(hamka, s2, besok.replace(hour=19))
-    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=15))
-    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=19))
+    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=13))   # J01 Reguler
+    bioskop.tambah_jadwal(hamka, s1, besok.replace(hour=16))   # J02 Reguler
+    bioskop.tambah_jadwal(hamka, s2, besok.replace(hour=19))   # J03 Reguler
+    bioskop.tambah_jadwal(hamka, s3, besok.replace(hour=17))   # J04 Premiere
+    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=15))   # J05 Premiere, Sabtu
+    bioskop.tambah_jadwal(hamka, s3, sabtu.replace(hour=19))   # J06 Premiere, Sabtu
+    bioskop.tambah_jadwal(hamka, s1, sabtu.replace(hour=19))   # J07 Reguler, Sabtu
 
 
 # ====================== fungsi bantu tampilan & input ======================
@@ -113,6 +113,18 @@ def pilih_dari_daftar(daftar, nomor, nama):
     return daftar[nomor - 1]
 
 
+def hari_tayang(jadwal):
+    return "akhir pekan" if jadwal.akhir_pekan() else "hari biasa"
+
+
+def tampil_harga():
+    """Daftar harga tiket per kursi (sama untuk semua jam tayang)."""
+    print("Harga tiket per kursi (sama untuk semua jam tayang):")
+    print(f"  {'Tipe studio':<12} {'Hari biasa':>12} {'Sabtu/Minggu':>13}")
+    for tipe, h in HARGA_TIKET.items():
+        print(f"  {tipe:<12} {rupiah(h['biasa']):>12} {rupiah(h['weekend']):>13}")
+
+
 def tampil_film(bioskop):
     garis("DAFTAR FILM")
     if not bioskop.daftar_film:
@@ -133,8 +145,8 @@ def tampil_jadwal(daftar_jadwal):
     for j in daftar_jadwal:
         print(f"{j.kode} | {j.film.judul:<25} | {j.studio.nama} ({j.studio.tipe}) | "
               f"{j.waktu_mulai:%a %d-%m-%Y %H:%M}-{j.waktu_selesai():%H:%M} | "
-              f"{rupiah(j.harga_dasar)} | sisa {len(j.kursi_tersedia())}/"
-              f"{j.studio.total_kursi()} kursi")
+              f"{rupiah(j.harga_tiket())} ({hari_tayang(j)}) | "
+              f"sisa {len(j.kursi_tersedia())}/{j.studio.total_kursi()} kursi")
 
 
 # menu admin
@@ -159,10 +171,9 @@ def tambah_jadwal_interaktif(bioskop):
         waktu = datetime.strptime(teks, "%d-%m-%Y %H:%M")
     except ValueError:
         raise ValueError("Format waktu salah. Contoh: 05-12-2026 19:30")
-    teks_harga = tanya(f"Harga dasar (Rp) [{HARGA_DASAR}]: ")
-    harga = int(teks_harga) if teks_harga else HARGA_DASAR
-    jadwal = bioskop.tambah_jadwal(film, studio, waktu, harga)
+    jadwal = bioskop.tambah_jadwal(film, studio, waktu)
     print(f"Jadwal ditambahkan: {jadwal}")
+    print(f"Harga tiket: {rupiah(jadwal.harga_tiket())} per kursi ({hari_tayang(jadwal)})")
 
 
 def menu_admin(bioskop):
@@ -223,14 +234,10 @@ def pesan_interaktif(bioskop, pelanggan):
             f"(usia Anda {pelanggan.usia})."
         )
     jadwal.tampilkan_denah()
+    harga = jadwal.harga_tiket()
+    print(f"\n{jadwal.studio.nama} ({jadwal.studio.tipe}), {hari_tayang(jadwal)}: "
+          f"{rupiah(harga)} per kursi")
     kode_kursi = [k for k in tanya("Kursi (pisahkan koma, mis. A1,A2): ").replace(" ", "").split(",") if k]
-    print("\nJenis tiket:")
-    print(f"  reguler : {rupiah(_pratinjau_harga(jadwal, ['x'], 'reguler'))}")
-    print(f"  premier : {rupiah(_pratinjau_harga(jadwal, ['x'], 'premier'))}")
-    print(f"  weekend : {rupiah(_pratinjau_harga(jadwal, ['x'], 'weekend'))} (hanya Sabtu/Minggu)")
-    jenis = tanya("Jenis tiket [reguler]: ").lower() or "reguler"
-    if jenis not in JENIS_TIKET:
-        raise ValueError(f"Jenis tiket harus salah satu dari: {', '.join(JENIS_TIKET)}.")
 
     # periksa dulu supaya kesalahan muncul sebelum konfirmasi (belum menyimpan apa pun)
     if not kode_kursi:
@@ -241,30 +248,16 @@ def pesan_interaktif(bioskop, pelanggan):
             raise ValueError(f"Kursi {kode.upper()} tidak ada di {jadwal.studio.nama}.")
         if not kursi.tersedia():
             raise ValueError(f"Kursi {kode.upper()} sudah terisi.")
-    if jenis == "weekend" and jadwal.waktu_mulai.weekday() < 5:
-        raise ValueError("Tiket Weekend hanya berlaku untuk jadwal Sabtu atau Minggu.")
 
     # tampilkan rincian, lalu konfirmasi
-    pesanan_uji = _pratinjau_harga(jadwal, kode_kursi, jenis)
-    print(f"\nTotal {len(kode_kursi)} kursi ({jenis}): {rupiah(pesanan_uji)}")
+    print(f"\nTotal {len(kode_kursi)} kursi x {rupiah(harga)} = {rupiah(harga * len(kode_kursi))}")
     if tanya("Konfirmasi pesanan? (y/n): ").lower() != "y":
         print("Pemesanan dibatalkan.")
         return
-    pemesanan = pelanggan.pesan_tiket(jadwal, kode_kursi, jenis)
+    pemesanan = pelanggan.pesan_tiket(jadwal, kode_kursi)
     print(f"\nBerhasil! Pemesanan {pemesanan.id_pemesanan}, total {rupiah(pemesanan.hitung_total())}")
     for tiket in pemesanan.daftar_tiket:
         tiket.cetak_tiket()
-
-
-def _pratinjau_harga(jadwal, kode_kursi, jenis):
-    """Hitung estimasi total tanpa mengubah kursi (mengikuti rumus tiap jenis)."""
-    dasar = jadwal.harga_dasar
-    per_tiket = {
-        "reguler": dasar,
-        "premier": dasar + TiketPremier.BIAYA_DEFAULT,
-        "weekend": (dasar * (100 + TiketWeekend.PERSEN_DEFAULT) + 50) // 100,
-    }[jenis]
-    return per_tiket * len(kode_kursi)
 
 
 def batalkan_interaktif(pelanggan):
@@ -288,7 +281,7 @@ def menu_pelanggan(bioskop):
     while True:
         garis(f"MENU PELANGGAN - {pelanggan.nama}")
         print("1. Lihat film\n2. Lihat jadwal\n3. Lihat denah kursi\n"
-              "4. Pesan tiket\n5. Batalkan tiket\n6. Riwayat pemesanan\n0. Kembali")
+              "4. Pesan tiket\n5. Batalkan tiket\n6. Riwayat pemesanan\n7. Lihat harga tiket\n0. Kembali")
         pilih = tanya("Pilih: ")
         try:
             if pilih == "1":
@@ -308,6 +301,9 @@ def menu_pelanggan(bioskop):
             elif pilih == "6":
                 garis("RIWAYAT PEMESANAN")
                 pelanggan.lihat_riwayat()
+            elif pilih == "7":
+                garis("HARGA TIKET")
+                tampil_harga()
             elif pilih == "0":
                 return
             else:
@@ -318,13 +314,21 @@ def menu_pelanggan(bioskop):
 
 # mode demo otomatis
 def jalankan_demo():
-    """Menjalankan skenario Bagian 8.3 otomatis, lengkap dengan hasilnya."""
+    """Menjalankan skenario penggunaan otomatis, lengkap dengan hasilnya."""
     bioskop = Bioskop()
     isi_data_awal(bioskop)
-    j1, j2, j3, j4, j5 = bioskop.daftar_jadwal
+    # J01, J02: Studio 1 (Reguler) besok | J03: Studio 2 (Reguler) besok
+    # J04: Studio 3 (Premiere) besok     | J05, J06: Studio 3 (Premiere) Sabtu
+    # J07: Studio 1 (Reguler) Sabtu
+    j1, j2, j3, j4, j5, j6, j7 = bioskop.daftar_jadwal
     film1 = bioskop.daftar_film[0]          # HAMKA: AWAL MULA (VOL 3)
     studio1 = bioskop.daftar_studio[0]
     studio2 = bioskop.daftar_studio[1]
+
+    def ket(j):
+        """Keterangan singkat jadwal: studio, tipe, jenis hari, harga per kursi."""
+        return (f"{j.studio.nama} ({j.studio.tipe}, {hari_tayang(j)}, "
+                f"{rupiah(j.harga_tiket())}/kursi)")
 
     def coba(judul, fungsi):
         print(f"\n--- {judul}")
@@ -336,7 +340,12 @@ def jalankan_demo():
             print(f"    [DITOLAK] {e}")
 
     garis("DEMO SKENARIO PENGGUNAAN")
-    print("Jadwal awal:")
+    print("Studio:")
+    for s in bioskop.daftar_studio:
+        print(f"  {s}")
+    print()
+    tampil_harga()
+    print("\nJadwal awal:")
     tampil_jadwal(bioskop.daftar_jadwal)
 
     budi = bioskop.daftar_pelanggan_baru("Budi", "081234567890", 20)
@@ -347,14 +356,14 @@ def jalankan_demo():
     j_dewasa = bioskop.tambah_jadwal(film_dewasa, studio2,
                                      j3.waktu_mulai.replace(hour=22))
 
-    coba("Admin: tambah jadwal bentrok (Studio 1, jam 14:00, film durasi 116m)",
+    coba("Admin: tambah jadwal bentrok (Studio 1, 1 jam setelah J01, film durasi 116m)",
          lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai + timedelta(hours=1)))
     coba("Admin: tambah jadwal studio sama, jam kosong (22:00)",
          lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai.replace(hour=22)))
 
     j1.tampilkan_denah()
-    pm = coba("Pelanggan: pesan A5 dan A6 tiket reguler",
-              lambda: budi.pesan_tiket(j1, ["A5", "A6"], "reguler"))
+    pm = coba(f"Pelanggan: pesan A5 dan A6 di {ket(j1)}",
+              lambda: budi.pesan_tiket(j1, ["A5", "A6"]))
     if pm:
         for t in pm.daftar_tiket:
             t.cetak_tiket()
@@ -366,12 +375,15 @@ def jalankan_demo():
          lambda: dina.pesan_tiket(j_dewasa, ["A1"]))
     coba("Pelanggan: pesan 7 kursi sekaligus",
          lambda: budi.pesan_tiket(j2, [f"B{n}" for n in range(1, 8)]))
-    coba("Pelanggan: tiket weekend untuk hari biasa",
-         lambda: budi.pesan_tiket(j1, ["C1"], "weekend"))
-    coba("Pelanggan: tiket premier",
-         lambda: budi.pesan_tiket(j2, ["C1"], "premier").hitung_total())
-    coba("Pelanggan: tiket weekend untuk jadwal Sabtu",
-         lambda: budi.pesan_tiket(j4, ["A1"], "weekend").hitung_total())
+
+    # Empat kombinasi harga: Reguler/Premiere x hari biasa/akhir pekan
+    # (J01 sudah dipesan di atas; di bawah ini jadwal lain, 1 kursi tiap jadwal)
+    coba(f"Pelanggan: 1 kursi di {ket(j4)}",
+         lambda: rupiah(budi.pesan_tiket(j4, ["A1"]).hitung_total()))
+    coba(f"Pelanggan: 1 kursi di {ket(j5)}",
+         lambda: rupiah(budi.pesan_tiket(j5, ["A1"]).hitung_total()))
+    coba(f"Pelanggan: 1 kursi di {ket(j7)}",
+         lambda: rupiah(dina.pesan_tiket(j7, ["A1"]).hitung_total()))
 
     coba("Pelanggan: batalkan tiket lebih dari 1 jam sebelum tayang",
          lambda: budi.batalkan_tiket(pm.daftar_tiket[0].id_tiket).ringkas())
