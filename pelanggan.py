@@ -58,8 +58,12 @@ class Pelanggan:
         return list(self.__riwayat)
 
     # ---------- method ----------
-    def pesan_tiket(self, jadwal, daftar_kode, jenis="reguler", sekarang=None):
-        """Pesan satu atau beberapa kursi pada sebuah jadwal."""
+    def pesan_tiket(self, jadwal, daftar_kode, sekarang=None):
+        """Pesan satu atau beberapa kursi pada sebuah jadwal.
+
+        Jenis tiket (Reguler/Premiere) mengikuti tipe studio jadwal,
+        dan harga mengikuti hari tayang (hari biasa atau akhir pekan).
+        """
         sekarang = sekarang or datetime.now()
         if not isinstance(jadwal, Jadwal):
             raise TypeError("jadwal harus berupa objek Jadwal.")
@@ -81,11 +85,7 @@ class Pelanggan:
             raise ValueError(f"Maksimal {Pemesanan.MAKS_TIKET} kursi per pemesanan.")
         if len(set(kode_bersih)) != len(kode_bersih):
             raise ValueError("Ada kode kursi yang dipilih dua kali.")
-        kelas = JENIS_TIKET.get(str(jenis).strip().lower())
-        if kelas is None:
-            raise ValueError(
-                f"Jenis tiket '{jenis}' tidak dikenal. Pilihan: {', '.join(JENIS_TIKET)}."
-            )
+        kelas = JENIS_TIKET[jadwal.studio.tipe]
         kursi_dipilih = []
         for kode in kode_bersih:
             kursi = jadwal.cari_kursi(kode)
@@ -95,7 +95,7 @@ class Pelanggan:
                 raise ValueError(f"Kursi {kode} sudah terisi.")
             kursi_dipilih.append(kursi)
 
-        # buat tiket dulu (bisa gagal, mis. TiketWeekend di hari biasa)
+        # buat semua tiket dulu (belum mengubah status kursi)
         daftar_tiket = [kelas(jadwal, kursi, self) for kursi in kursi_dipilih]
 
         # semua valid: baru buat pemesanan dan ubah status kursi
