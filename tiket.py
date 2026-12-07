@@ -1,13 +1,18 @@
 """Modul tiket: class abstrak Tiket dan turunannya.
 
 Polimorfisme: hitung_harga() dipanggil sama pada semua jenis tiket,
-tetapi rumusnya berbeda di tiap turunan.
+tetapi tiap turunan menghitung dari tabel harga tipe studionya sendiri.
+
+Jenis tiket ditentukan oleh tipe studio tempat film tayang:
+  TiketReguler  -> studio Reguler  : Rp50.000 (hari biasa), Rp65.000 (Sabtu/Minggu)
+  TiketPremiere -> studio Premiere : Rp60.000 (hari biasa), Rp100.000 (Sabtu/Minggu)
 """
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 
 from jadwal import Jadwal
+from studio import harga_tiket
 
 
 def rupiah(nilai):
@@ -21,7 +26,7 @@ class Tiket(ABC):
     AKTIF = "aktif"
     BATAL = "batal"
     BATAS_BATAL = timedelta(hours=1)   # pembatalan minimal 1 jam sebelum tayang
-    JENIS = "Tiket"
+    JENIS = "Tiket"                    # diisi turunan: "Reguler" / "Premiere"
 
     _penghitung = 0
 
@@ -30,6 +35,11 @@ class Tiket(ABC):
             raise TypeError("jadwal harus berupa objek Jadwal.")
         if pelanggan is None:
             raise ValueError("Pelanggan tidak boleh kosong.")
+        if jadwal.studio.tipe != self.JENIS:
+            raise ValueError(
+                f"Tiket {self.JENIS} hanya untuk studio {self.JENIS}, "
+                f"bukan {jadwal.studio.nama} ({jadwal.studio.tipe})."
+            )
         if jadwal.cari_kursi(kursi.kode) is not kursi:
             raise ValueError(f"Kursi {kursi.kode} bukan milik jadwal {jadwal.kode}.")
         Tiket._penghitung += 1
@@ -60,14 +70,10 @@ class Tiket(ABC):
     def status(self):
         return self.__status
 
-    @property
-    def harga_dasar(self):
-        return self.__jadwal.harga_dasar
-
     # method
     @abstractmethod
     def hitung_harga(self):
-        """Harga tiket (rupiah, int). Rumus ditentukan oleh turunan."""
+        """Harga tiket (rupiah, int). Ditentukan oleh turunan."""
 
     def aktif(self):
         return self.__status == Tiket.AKTIF
@@ -92,6 +98,7 @@ class Tiket(ABC):
         """Cetak tiket ke layar dan kembalikan teksnya."""
         j = self.__jadwal
         garis = "=" * 40
+        hari = "akhir pekan" if j.akhir_pekan() else "hari biasa"
         teks = "\n".join([
             garis,
             f"  TIKET BIOSKOP - {self.JENIS.upper()}",
@@ -103,7 +110,7 @@ class Tiket(ABC):
             f"  Tayang     : {j.waktu_mulai:%d-%m-%Y %H:%M} - "
             f"{j.waktu_selesai():%H:%M}",
             f"  Kursi      : {self.__kursi.kode}",
-            f"  Harga      : {rupiah(self.hitung_harga())}",
+            f"  Harga      : {rupiah(self.hitung_harga())} ({hari})",
             f"  Status     : {self.__status}",
             garis,
         ])
@@ -122,69 +129,25 @@ class Tiket(ABC):
 
 
 class TiketReguler(Tiket):
-    """Harga = harga_dasar x pengali (default 1.0)."""
+    """Tiket studio Reguler: Rp50.000 hari biasa, Rp65.000 Sabtu/Minggu."""
 
     JENIS = "Reguler"
 
-    def __init__(self, jadwal, kursi, pelanggan, pengali=1.0):
-        super().__init__(jadwal, kursi, pelanggan)
-        if not isinstance(pengali, (int, float)) or pengali <= 0:
-            raise ValueError("Pengali harus angka lebih dari 0.")
-        self.__pengali = float(pengali)
+    def hitung_harga(self):
+        return harga_tiket(self.JENIS, self.jadwal.akhir_pekan())
 
-    @property
-    def pengali(self):
-        return self.__pengali
+
+class TiketPremiere(Tiket):
+    """Tiket studio Premiere: Rp60.000 hari biasa, Rp100.000 Sabtu/Minggu."""
+
+    JENIS = "Premiere"
 
     def hitung_harga(self):
-        return int(round(self.harga_dasar * self.__pengali))
+        return harga_tiket(self.JENIS, self.jadwal.akhir_pekan())
 
 
-class TiketPremier(Tiket):
-    """Harga = harga_dasar + biaya_tambahan (default Rp15.000)."""
-
-    JENIS = "Premier"
-    BIAYA_DEFAULT = 15000
-
-    def __init__(self, jadwal, kursi, pelanggan, biaya_tambahan=BIAYA_DEFAULT):
-        super().__init__(jadwal, kursi, pelanggan)
-        if not isinstance(biaya_tambahan, int) or biaya_tambahan < 0:
-            raise ValueError("Biaya tambahan harus bilangan bulat >= 0.")
-        self.__biaya_tambahan = biaya_tambahan
-
-    @property
-    def biaya_tambahan(self):
-        return self.__biaya_tambahan
-
-    def hitung_harga(self):
-        return self.harga_dasar + self.__biaya_tambahan
-
-
-class TiketWeekend(Tiket):
-    """Harga = harga_dasar x (1 + persen_kenaikan/100). Hanya Sabtu/Minggu."""
-
-    JENIS = "Weekend"
-    PERSEN_DEFAULT = 20
-
-    def __init__(self, jadwal, kursi, pelanggan, persen_kenaikan=PERSEN_DEFAULT):
-        if jadwal.waktu_mulai.weekday() < 5:   # 0=Senin ... 5=Sabtu, 6=Minggu
-            raise ValueError("Tiket Weekend hanya berlaku untuk jadwal Sabtu atau Minggu.")
-        super().__init__(jadwal, kursi, pelanggan)
-        if not isinstance(persen_kenaikan, int) or persen_kenaikan < 0:
-            raise ValueError("Persen kenaikan harus bilangan bulat >= 0.")
-        self.__persen_kenaikan = persen_kenaikan
-
-    @property
-    def persen_kenaikan(self):
-        return self.__persen_kenaikan
-
-    def hitung_harga(self):
-        return (self.harga_dasar * (100 + self.__persen_kenaikan) + 50) // 100
-
-
-# Pemetaan nama jenis -> class, dipakai Pelanggan/menu (tanpa if-else panjang)
+# Pemetaan tipe studio -> class tiket, dipakai Pelanggan (tanpa if-else panjang)
 JENIS_TIKET = {
-    "reguler": TiketReguler,
-    "premier": TiketPremier,
-    "weekend": TiketWeekend,
+    "Reguler": TiketReguler,
+    "Premiere": TiketPremiere,
 }
