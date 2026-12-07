@@ -1,31 +1,48 @@
+"""Modul tiket: class abstrak Tiket dan turunannya.
+
+Polimorfisme: hitung_harga() dipanggil sama pada semua jenis tiket,
+tetapi rumusnya berbeda di tiap turunan.
+"""
+
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
 
+from jadwal import Jadwal
+
+
+def rupiah(nilai):
+    """Format angka menjadi 'Rp50.000'."""
+    return "Rp" + f"{int(nilai):,}".replace(",", ".")
+
 
 class Tiket(ABC):
-    """Induk (abstrak) semua jenis tiket."""
+    """Bukti pemesanan satu kursi. Class abstrak: pakai turunannya."""
 
-    BATAS_BATAL = timedelta(hours=1)   # batal paling lambat 1 jam sebelum tayang
-    JENIS = "Umum"                     # di-override oleh turunan
-    _jumlah = 0                        # penghitung kode tiket otomatis
+    AKTIF = "aktif"
+    BATAL = "batal"
+    BATAS_BATAL = timedelta(hours=1)   # pembatalan minimal 1 jam sebelum tayang
+    JENIS = "Tiket"
 
-    def __init__(self, jadwal, kursi, pelanggan, kode_tiket=None):
+    _penghitung = 0
+
+    def __init__(self, jadwal, kursi, pelanggan):
+        if not isinstance(jadwal, Jadwal):
+            raise TypeError("jadwal harus berupa objek Jadwal.")
+        if pelanggan is None:
+            raise ValueError("Pelanggan tidak boleh kosong.")
         if jadwal.cari_kursi(kursi.kode) is not kursi:
-            raise ValueError(f"Kursi {kursi.kode} bukan bagian dari jadwal ini.")
-        if kode_tiket is None:
-            Tiket._jumlah += 1
-            kode_tiket = f"TKT-{Tiket._jumlah:04d}"
-        self.__kode_tiket = kode_tiket
+            raise ValueError(f"Kursi {kursi.kode} bukan milik jadwal {jadwal.kode}.")
+        Tiket._penghitung += 1
+        self.__id_tiket = f"TKT-{Tiket._penghitung:04d}"
         self.__jadwal = jadwal
         self.__kursi = kursi
         self.__pelanggan = pelanggan
-        self.__status = "aktif"
-        self.__harga = self.hitung_harga()   # harga dikunci saat tiket terbit
+        self.__status = Tiket.AKTIF
 
-    # properti (hanya baca)
+    # properti (read-only)
     @property
-    def kode_tiket(self):
-        return self.__kode_tiket
+    def id_tiket(self):
+        return self.__id_tiket
 
     @property
     def jadwal(self):
@@ -40,101 +57,134 @@ class Tiket(ABC):
         return self.__pelanggan
 
     @property
-    def harga(self):
-        return self.__harga
-
-    @property
     def status(self):
         return self.__status
+
+    @property
+    def harga_dasar(self):
+        return self.__jadwal.harga_dasar
 
     # method
     @abstractmethod
     def hitung_harga(self):
-        """Hitung harga satu tiket. Wajib di-override."""
+        """Harga tiket (rupiah, int). Rumus ditentukan oleh turunan."""
+
+    def aktif(self):
+        return self.__status == Tiket.AKTIF
 
     def batalkan(self, sekarang=None):
-        if self.__status == "batal":
-            raise ValueError("Tiket sudah dibatalkan.")
-        sekarang = sekarang or datetime.now()
-        if self.__jadwal.waktu_mulai - sekarang < Tiket.BATAS_BATAL:
-            raise ValueError("Pembatalan ditolak: paling lambat 1 jam sebelum tayang.")
-        self.__status = "batal"
-        self.__kursi.lepas()
+        """Batalkan tiket dan lepaskan kursi.
 
-    def info(self):
-        harga = f"{self.__harga:,}".replace(",", ".")
-        return (f"{self.__kode_tiket} | {self.JENIS} | {self.__jadwal.film.judul} | "
-                f"{self.__jadwal.waktu_mulai:%d-%m-%Y %H:%M} | "
-                f"Kursi {self.__kursi.kode} | Rp{harga} | {self.__status}")
+        Ditolak jika sudah batal atau waktu tayang kurang dari 1 jam lagi.
+        """
+        sekarang = sekarang or datetime.now()
+        if not self.aktif():
+            raise ValueError(f"Tiket {self.__id_tiket} sudah dibatalkan.")
+        if self.__jadwal.waktu_mulai - sekarang < Tiket.BATAS_BATAL:
+            raise ValueError(
+                f"Tiket {self.__id_tiket} tidak bisa dibatalkan: kurang dari "
+                f"1 jam sebelum tayang (atau film sudah mulai)."
+            )
+        self.__kursi.lepas()
+        self.__status = Tiket.BATAL
 
     def cetak_tiket(self):
-        print(self.info())
+        """Cetak tiket ke layar dan kembalikan teksnya."""
+        j = self.__jadwal
+        garis = "=" * 40
+        teks = "\n".join([
+            garis,
+            f"  TIKET BIOSKOP - {self.JENIS.upper()}",
+            garis,
+            f"  Kode tiket : {self.__id_tiket}",
+            f"  Pelanggan  : {self.__pelanggan.nama}",
+            f"  Film       : {j.film.judul}",
+            f"  Studio     : {j.studio.nama} ({j.studio.tipe})",
+            f"  Tayang     : {j.waktu_mulai:%d-%m-%Y %H:%M} - "
+            f"{j.waktu_selesai():%H:%M}",
+            f"  Kursi      : {self.__kursi.kode}",
+            f"  Harga      : {rupiah(self.hitung_harga())}",
+            f"  Status     : {self.__status}",
+            garis,
+        ])
+        print(teks)
+        return teks
+
+    def ringkas(self):
+        """Satu baris ringkasan tiket (untuk riwayat)."""
+        j = self.__jadwal
+        return (f"{self.__id_tiket} | {self.JENIS} | {j.film.judul} | "
+                f"{j.waktu_mulai:%d-%m-%Y %H:%M} | Kursi {self.__kursi.kode} | "
+                f"{rupiah(self.hitung_harga())} | {self.__status}")
 
     def __str__(self):
-        return self.info()
+        return self.ringkas()
 
 
 class TiketReguler(Tiket):
-    """Harga = harga dasar jadwal."""
+    """Harga = harga_dasar x pengali (default 1.0)."""
+
     JENIS = "Reguler"
 
-    def __init__(self, jadwal, kursi, pelanggan, kode_tiket=None, pengali=1.0):
-        self.__pengali = pengali
-        super().__init__(jadwal, kursi, pelanggan, kode_tiket)
+    def __init__(self, jadwal, kursi, pelanggan, pengali=1.0):
+        super().__init__(jadwal, kursi, pelanggan)
+        if not isinstance(pengali, (int, float)) or pengali <= 0:
+            raise ValueError("Pengali harus angka lebih dari 0.")
+        self.__pengali = float(pengali)
+
+    @property
+    def pengali(self):
+        return self.__pengali
 
     def hitung_harga(self):
-        return int(self.jadwal.harga_dasar * self.__pengali)
+        return int(round(self.harga_dasar * self.__pengali))
 
 
 class TiketPremier(Tiket):
-    """Harga = harga dasar + biaya tambahan."""
-    JENIS = "Premier"
+    """Harga = harga_dasar + biaya_tambahan (default Rp15.000)."""
 
-    def __init__(self, jadwal, kursi, pelanggan, kode_tiket=None, biaya_tambahan=15000):
+    JENIS = "Premier"
+    BIAYA_DEFAULT = 15000
+
+    def __init__(self, jadwal, kursi, pelanggan, biaya_tambahan=BIAYA_DEFAULT):
+        super().__init__(jadwal, kursi, pelanggan)
+        if not isinstance(biaya_tambahan, int) or biaya_tambahan < 0:
+            raise ValueError("Biaya tambahan harus bilangan bulat >= 0.")
         self.__biaya_tambahan = biaya_tambahan
-        super().__init__(jadwal, kursi, pelanggan, kode_tiket)
+
+    @property
+    def biaya_tambahan(self):
+        return self.__biaya_tambahan
 
     def hitung_harga(self):
-        return self.jadwal.harga_dasar + self.__biaya_tambahan
+        return self.harga_dasar + self.__biaya_tambahan
 
 
 class TiketWeekend(Tiket):
-    """Harga = harga dasar + kenaikan persen."""
-    JENIS = "Weekend"
+    """Harga = harga_dasar x (1 + persen_kenaikan/100). Hanya Sabtu/Minggu."""
 
-    def __init__(self, jadwal, kursi, pelanggan, kode_tiket=None, persen_kenaikan=20):
+    JENIS = "Weekend"
+    PERSEN_DEFAULT = 20
+
+    def __init__(self, jadwal, kursi, pelanggan, persen_kenaikan=PERSEN_DEFAULT):
+        if jadwal.waktu_mulai.weekday() < 5:   # 0=Senin ... 5=Sabtu, 6=Minggu
+            raise ValueError("Tiket Weekend hanya berlaku untuk jadwal Sabtu atau Minggu.")
+        super().__init__(jadwal, kursi, pelanggan)
+        if not isinstance(persen_kenaikan, int) or persen_kenaikan < 0:
+            raise ValueError("Persen kenaikan harus bilangan bulat >= 0.")
         self.__persen_kenaikan = persen_kenaikan
-        super().__init__(jadwal, kursi, pelanggan, kode_tiket)
+
+    @property
+    def persen_kenaikan(self):
+        return self.__persen_kenaikan
 
     def hitung_harga(self):
-        return int(self.jadwal.harga_dasar * (100 + self.__persen_kenaikan) / 100)
+        return (self.harga_dasar * (100 + self.__persen_kenaikan) + 50) // 100
 
 
-# Pengujian singkat: python tiket.py
-if __name__ == "__main__":
-    from film import Film
-    from jadwal import Jadwal
-    from studio import Studio
-
-    film = Film("Laskar Pelangi", "Drama", 120, 13)
-    studio = Studio("Studio 1", "Reguler", 5, 10)
-    jauh = Jadwal("J01", film, studio, datetime.now() + timedelta(hours=3), 50000)
-    dekat = Jadwal("J02", film, studio, datetime.now() + timedelta(minutes=30), 50000)
-
-    print("--- Polimorfisme harga ---")
-    for kelas, kode in ((TiketReguler, "A1"), (TiketPremier, "A2"), (TiketWeekend, "A3")):
-        print(kelas(jauh, jauh.cari_kursi(kode), "Rahman").info())
-
-    print("--- Batal > 1 jam ---")
-    t = TiketReguler(jauh, jauh.cari_kursi("B1"), "Rahman")
-    t.kursi.pesan()
-    t.batalkan()
-    print(t.status, "| kursi tersedia:", t.kursi.tersedia())
-
-    print("--- Batal < 1 jam ---")
-    t2 = TiketReguler(dekat, dekat.cari_kursi("B2"), "Rahman")
-    t2.kursi.pesan()
-    try:
-        t2.batalkan()
-    except ValueError as e:
-        print("Ditolak:", e)
+# Pemetaan nama jenis -> class, dipakai Pelanggan/menu (tanpa if-else panjang)
+JENIS_TIKET = {
+    "reguler": TiketReguler,
+    "premier": TiketPremier,
+    "weekend": TiketWeekend,
+}
