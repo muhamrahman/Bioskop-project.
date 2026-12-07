@@ -4,6 +4,9 @@ Peran:
   - Pelanggan : daftar / masuk dengan ID, lalu memesan dan membatalkan tiket.
   - Admin     : masuk dengan kata sandi, lalu mengelola film dan jadwal.
 Kata sandi admin bawaan: admin123 (ganti lewat variabel lingkungan ADMIN_PASSWORD).
+Harga tiket per kursi (sama untuk semua jam tayang):
+  Studio Reguler  : Rp50.000 hari biasa, Rp65.000 Sabtu/Minggu
+  Studio Premiere : Rp60.000 hari biasa, Rp100.000 Sabtu/Minggu
 """
 
 import hmac
@@ -15,11 +18,9 @@ from flask import (Flask, flash, redirect, render_template, request,
                    session, url_for)
 from jinja2 import DictLoader
 
-try:
-    from main import Bioskop, isi_data_awal   # jika main.py diganti nama jadi sistem.py
-except ImportError:
-    from main import Bioskop, isi_data_awal
-from tiket import TiketPremier, TiketWeekend, rupiah
+from main import Bioskop, isi_data_awal
+from studio import HARGA_TIKET
+from tiket import rupiah
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "bioskop-kunci-rahasia-ganti-ini")
@@ -74,7 +75,7 @@ def pelanggan_aktif():
 @app.context_processor
 def sisipkan_umum():
     return {"pelanggan": pelanggan_aktif(), "admin": bool(session.get("admin")),
-            "sekarang": datetime.now()}
+            "sekarang": datetime.now(), "harga_tiket": HARGA_TIKET}
 
 
 def ke_int(nilai, nama):
@@ -196,21 +197,7 @@ def pilih_kursi(kode):
         huruf = chr(ord("A") + i)
         baris.append((huruf, [j.cari_kursi(f"{huruf}{n}")
                               for n in range(1, j.studio.jumlah_kolom + 1)]))
-    dasar = j.harga_dasar
-    harga = {
-        "reguler": dasar,
-        "premier": dasar + TiketPremier.BIAYA_DEFAULT,
-        "weekend": (dasar * (100 + TiketWeekend.PERSEN_DEFAULT) + 50) // 100,
-    }
-    jenis_info = [
-        ("reguler", "Reguler", "Harga dasar"),
-        ("premier", "Premier", f"Harga dasar + {rupiah(TiketPremier.BIAYA_DEFAULT)}"),
-        ("weekend", "Weekend",
-         f"Harga dasar + {TiketWeekend.PERSEN_DEFAULT}%, khusus Sabtu dan Minggu"),
-    ]
-    return render_template(
-        "kursi.html", j=j, baris=baris, harga=harga, jenis_info=jenis_info,
-        weekend_ok=j.waktu_mulai.weekday() >= 5, maks=6)
+    return render_template("kursi.html", j=j, baris=baris, harga=j.harga_tiket(), maks=6)
 
 
 @app.route("/jadwal/<kode>/pesan", methods=["POST"])
@@ -223,8 +210,7 @@ def pesan(kode):
         flash("Jadwal tidak ditemukan.", "error")
         return redirect(url_for("index"))
     try:
-        pm = p.pesan_tiket(j, request.form.getlist("kursi"),
-                           request.form.get("jenis", "reguler"))
+        pm = p.pesan_tiket(j, request.form.getlist("kursi"))
     except (ValueError, TypeError) as e:
         flash(str(e), "error")
         return redirect(url_for("pilih_kursi", kode=kode))
@@ -297,7 +283,7 @@ def admin_jadwal():
             waktu = datetime.strptime(request.form.get("waktu", ""), "%Y-%m-%dT%H:%M")
         except ValueError:
             raise ValueError("Isi tanggal dan jam mulai dengan lengkap.")
-        j = bioskop.tambah_jadwal(film, studio, waktu)   # harga dasar tetap Rp50.000
+        j = bioskop.tambah_jadwal(film, studio, waktu)
         flash(f"Jadwal {j.kode} ditambahkan untuk {film.judul}.", "ok")
     except IndexError:
         flash("Film atau studio tidak valid.", "error")
@@ -393,6 +379,7 @@ h1,h2,h3{line-height:1.2;margin:0}
 .stub-aksi{display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:10px;
   padding:16px 22px 16px 14px;border-left:2px dashed #2d1b1440}
 .stub .harga{font-weight:700;font-size:1.05rem;white-space:nowrap}
+.stub .tarif{font-size:.78rem;color:#6b4a3c;margin-top:-8px;white-space:nowrap}
 .stub .tombol{background:var(--tinta);color:var(--kertas);border-color:var(--tinta)}
 .stub .tombol:hover{background:#4a2c20;border-color:#4a2c20}
 .stub .tombol.bahaya{background:transparent;color:#a3281a;border-color:#a3281a}
@@ -407,6 +394,7 @@ h1,h2,h3{line-height:1.2;margin:0}
   .stub{grid-template-columns:78px 1fr}
   .stub-aksi{grid-column:1 / -1;flex-direction:row;justify-content:space-between;align-items:center;
     border-left:0;border-top:2px dashed #2d1b1440;padding:12px 18px}
+  .stub .tarif{margin-top:0}
 }
 
 /* pilih peran */
@@ -468,14 +456,9 @@ select option{color:#222}
 .panel{position:sticky;top:18px;background:var(--tirai);border:1px solid var(--garis);border-radius:14px;padding:22px}
 @media (max-width:920px){.panel{position:static}}
 .panel h2{font-size:1.2rem;margin-bottom:14px}
-.opsi{display:block;position:relative;margin-bottom:10px}
-.opsi input{position:absolute;opacity:0}
-.opsi div{border:1.5px solid var(--garis);border-radius:10px;padding:10px 14px;cursor:pointer}
-.opsi b{display:flex;justify-content:space-between;gap:10px}
-.opsi small{color:var(--redup)}
-.opsi input:checked+div{border-color:var(--emas);background:#f0b44c1a}
-.opsi input:focus-visible+div{outline:2px solid var(--emas);outline-offset:2px}
-.opsi input:disabled+div{opacity:.4;cursor:not-allowed}
+.tarif-kursi{border:1.5px solid var(--emas);background:#f0b44c1a;border-radius:10px;padding:10px 14px}
+.tarif-kursi b{display:flex;justify-content:space-between;gap:10px}
+.tarif-kursi small{color:var(--redup)}
 .ringkas{border-top:1px dashed var(--garis);margin-top:16px;padding-top:14px}
 .ringkas .baris-r{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px}
 .ringkas .baris-r span:first-child{color:var(--redup)}
@@ -590,11 +573,11 @@ BERANDA = r"""{% extends 'base.html' %}
 
 <section class="bagian" id="jadwal">
   <h2 class="judul">Jadwal tayang</h2>
-  <p class="sub">{% if admin %}Anda melihat jadwal sebagai admin. Pemesanan hanya bisa dilakukan akun pelanggan.{% else %}Pilih jam tayang, lalu pilih kursi Anda di denah studio.{% endif %}</p>
+  <p class="sub">{% if admin %}Anda melihat jadwal sebagai admin. Pemesanan hanya bisa dilakukan akun pelanggan.{% else %}Pilih jam tayang, lalu pilih kursi Anda di denah studio.{% endif %} Harga per kursi mengikuti tipe studio dan hari tayang.</p>
   {% for tgl, daftar in per_hari %}
     <div class="hari">
       <h3>{{ tgl|tgl_panjang }}</h3>
-      {% if tgl.weekday() >= 5 %}<span>Akhir pekan, tiket Weekend tersedia</span>{% endif %}
+      {% if tgl.weekday() >= 5 %}<span>Akhir pekan</span>{% endif %}
     </div>
     <div class="grid">
       {% for j in daftar %}
@@ -609,7 +592,8 @@ BERANDA = r"""{% extends 'base.html' %}
             </p>
           </div>
           <div class="stub-aksi">
-            <span class="harga">{{ j.harga_dasar|rupiah }}</span>
+            <span class="harga">{{ j.harga_tiket()|rupiah }}</span>
+            <span class="tarif">{{ 'Tarif akhir pekan' if j.akhir_pekan() else 'Tarif hari biasa' }}</span>
             {% if not admin %}<a class="tombol kecil {{ 'mati' if sisa == 0 }}" href="{{ url_for('pilih_kursi', kode=j.kode) }}">Pilih kursi</a>{% endif %}
           </div>
         </article>
@@ -718,13 +702,10 @@ KURSI = r"""{% extends 'base.html' %}
 
   <aside class="panel">
     <h2>Pesanan Anda</h2>
-    {% for kode, nama, ket in jenis_info %}
-      <label class="opsi">
-        <input type="radio" name="jenis" value="{{ kode }}" {{ 'checked' if kode == 'reguler' }} {{ 'disabled' if kode == 'weekend' and not weekend_ok }}>
-        <div><b><span>{{ nama }}</span><span>{{ harga[kode]|rupiah }}</span></b><small>{{ ket }}</small></div>
-      </label>
-    {% endfor %}
-    {% if not weekend_ok %}<small style="color:var(--redup)">Tiket Weekend tidak tersedia karena jadwal ini hari biasa.</small>{% endif %}
+    <div class="tarif-kursi">
+      <b><span>Tiket {{ j.studio.tipe }}</span><span>{{ harga|rupiah }}</span></b>
+      <small>{{ j.studio.nama }}, tarif {{ 'akhir pekan' if j.akhir_pekan() else 'hari biasa' }}, per kursi</small>
+    </div>
     <div class="ringkas">
       <div class="baris-r"><span>Kursi</span><span id="daftar-dipilih">Belum ada kursi dipilih</span></div>
       <div class="baris-r"><span>Total</span><span class="total" id="total">Rp0</span></div>
@@ -735,7 +716,7 @@ KURSI = r"""{% extends 'base.html' %}
 </form>
 <script>
 (function(){
-  var harga = {{ harga|tojson }}, maks = {{ maks }};
+  var harga = {{ harga }}, maks = {{ maks }};
   var form = document.getElementById('form-pesan');
   var kursi = form.querySelectorAll('input[name=kursi]');
   var daftar = document.getElementById('daftar-dipilih');
@@ -746,9 +727,8 @@ KURSI = r"""{% extends 'base.html' %}
   function dipilih(){ return Array.prototype.filter.call(kursi, function(k){ return k.checked; }); }
   function perbarui(){
     var pilih = dipilih().map(function(k){ return k.value; });
-    var jenis = form.querySelector('input[name=jenis]:checked').value;
     daftar.textContent = pilih.length ? pilih.join(', ') : 'Belum ada kursi dipilih';
-    total.textContent = rp(harga[jenis] * pilih.length);
+    total.textContent = rp(harga * pilih.length);
     tombol.disabled = pilih.length === 0;
   }
   Array.prototype.forEach.call(kursi, function(k){
@@ -759,9 +739,6 @@ KURSI = r"""{% extends 'base.html' %}
       } else { catatan.textContent = ''; }
       perbarui();
     });
-  });
-  Array.prototype.forEach.call(form.querySelectorAll('input[name=jenis]'), function(r){
-    r.addEventListener('change', perbarui);
   });
   perbarui();
 })();
@@ -834,7 +811,7 @@ ADMIN = r"""{% extends 'base.html' %}
 
     <form class="kartu" method="post" action="{{ url_for('admin_jadwal') }}">
       <h2>Tambah jadwal</h2>
-      <p class="sub">Pilih film, studio, dan waktu mulai. Harga tiket sama untuk semua jam: Reguler Rp50.000, Premier Rp65.000, Weekend Rp60.000.</p>
+      <p class="sub">Pilih film, studio, dan waktu mulai. Harga mengikuti tipe studio dan hari tayang, sama untuk semua jam. Reguler: {{ harga_tiket['Reguler']['biasa']|rupiah }} (hari biasa), {{ harga_tiket['Reguler']['weekend']|rupiah }} (Sabtu/Minggu). Premiere: {{ harga_tiket['Premiere']['biasa']|rupiah }} (hari biasa), {{ harga_tiket['Premiere']['weekend']|rupiah }} (Sabtu/Minggu).</p>
       <label class="f">Film
         <select name="film" required>
           {% for f in bioskop_film %}<option value="{{ loop.index0 }}">{{ f.judul }} ({{ f.durasi }} menit)</option>{% endfor %}
@@ -851,7 +828,7 @@ ADMIN = r"""{% extends 'base.html' %}
   <h2 class="judul" style="margin-top:46px;margin-bottom:16px;font-size:1.35rem">Semua jadwal</h2>
   <div class="kartu gulung">
     <table>
-      <thead><tr><th>Kode</th><th>Film</th><th>Studio</th><th>Tayang</th><th class="angka">Harga reguler</th><th class="angka">Kursi kosong</th><th>Status</th></tr></thead>
+      <thead><tr><th>Kode</th><th>Film</th><th>Studio</th><th>Tayang</th><th class="angka">Harga tiket</th><th class="angka">Kursi kosong</th><th>Status</th></tr></thead>
       <tbody>
         {% for j in semua %}
           <tr>
@@ -859,7 +836,7 @@ ADMIN = r"""{% extends 'base.html' %}
             <td>{{ j.film.judul }}</td>
             <td>{{ j.studio.nama }}, {{ j.studio.tipe }}</td>
             <td>{{ j.waktu_mulai|tgl_pendek }}, {{ j.waktu_mulai|jam }} sampai {{ j.waktu_selesai()|jam }}</td>
-            <td class="angka">{{ j.harga_dasar|rupiah }}</td>
+            <td class="angka">{{ j.harga_tiket()|rupiah }} ({{ 'akhir pekan' if j.akhir_pekan() else 'hari biasa' }})</td>
             <td class="angka">{{ j.kursi_tersedia()|length }} dari {{ j.studio.total_kursi() }}</td>
             <td>{{ 'Akan tayang' if j.waktu_mulai > sekarang else 'Sudah mulai' }}</td>
           </tr>
