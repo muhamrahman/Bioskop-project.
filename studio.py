@@ -1,4 +1,26 @@
+"""Modul studio: class Kursi, class Studio, dan tabel harga tiket.
+
+Harga tiket per kursi ditentukan oleh tipe studio dan hari tayang:
+
+    Tipe studio | Hari biasa | Sabtu/Minggu
+    Reguler     | Rp50.000   | Rp65.000
+    Premiere    | Rp60.000   | Rp100.000
+"""
+
+HARGA_TIKET = {
+    "Reguler":  {"biasa": 50000, "weekend": 65000},
+    "Premiere": {"biasa": 60000, "weekend": 100000},
+}
+
+
+def harga_tiket(tipe, akhir_pekan):
+    """Harga satu kursi untuk tipe studio dan jenis hari tertentu."""
+    return HARGA_TIKET[tipe]["weekend" if akhir_pekan else "biasa"]
+
+
 class Kursi:
+    """Satu kursi pada suatu jadwal. Status dikelola lewat method."""
+
     TERSEDIA = "tersedia"
     TERISI = "terisi"
 
@@ -17,6 +39,7 @@ class Kursi:
 
     @property
     def kode(self):
+        """Kode kursi, misalnya 'A5'."""
         return f"{self.__baris}{self.__nomor}"
 
     @property
@@ -24,14 +47,17 @@ class Kursi:
         return self.__status
 
     def tersedia(self):
+        """True jika kursi masih kosong."""
         return self.__status == Kursi.TERSEDIA
 
     def pesan(self):
+        """Tandai kursi terisi. Error jika sudah terisi."""
         if not self.tersedia():
             raise ValueError(f"Kursi {self.kode} sudah terisi.")
         self.__status = Kursi.TERISI
 
     def lepas(self):
+        """Kembalikan kursi menjadi tersedia (misalnya saat pembatalan)."""
         self.__status = Kursi.TERSEDIA
 
     def __str__(self):
@@ -39,8 +65,12 @@ class Kursi:
 
 
 class Studio:
+    """Ruang pemutaran beserta tata letak kursinya.
 
-    TIPE_VALID = ("Reguler", "VIP", "IMAX")
+    Nama studio: Studio 1, Studio 2, dst. Tipe hanya Reguler atau Premiere.
+    """
+
+    TIPE_VALID = tuple(HARGA_TIKET)   # ("Reguler", "Premiere")
 
     def __init__(self, nama, tipe, jumlah_baris, jumlah_kolom):
         self.nama = nama
@@ -94,7 +124,16 @@ class Studio:
         """Kapasitas studio."""
         return self.__jumlah_baris * self.__jumlah_kolom
 
+    def harga(self, akhir_pekan):
+        """Harga satu kursi di studio ini (hari biasa atau akhir pekan)."""
+        return harga_tiket(self.__tipe, akhir_pekan)
+
     def buat_kursi(self):
+        """Buat kursi BARU untuk satu jadwal. Hasil: dict {kode: Kursi}.
+
+        Dipanggil setiap Jadwal dibuat, sehingga status kursi
+        tiap jadwal terpisah satu sama lain.
+        """
         daftar = {}
         for i in range(self.__jumlah_baris):
             baris = chr(ord("A") + i)
