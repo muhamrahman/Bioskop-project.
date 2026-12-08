@@ -5,7 +5,8 @@ Harga tiket per kursi:
   Studio Premiere : Rp60.000 hari biasa, Rp100.000 Sabtu/Minggu
 """
 
-import sys
+import hmac
+import os
 from datetime import datetime, timedelta
 
 from film import Film
@@ -13,6 +14,8 @@ from studio import Studio, HARGA_TIKET
 from jadwal import Jadwal
 from pelanggan import Pelanggan
 from tiket import rupiah
+
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "admin123")
 
 
 # penyimpan data (di memori)
@@ -150,6 +153,19 @@ def tampil_jadwal(daftar_jadwal):
 
 
 # menu admin
+def masuk_admin():
+    """Minta kata sandi admin (maksimal 3 kali percobaan)."""
+    for sisa in range(2, -1, -1):
+        sandi = tanya("Kata sandi admin: ")
+        if hmac.compare_digest(sandi.encode(), ADMIN_PASSWORD.encode()):
+            print("Berhasil masuk sebagai admin.")
+            return True
+        if sisa:
+            print(f"[GAGAL] Kata sandi salah. Sisa percobaan: {sisa}.")
+    print("[GAGAL] Kata sandi salah 3 kali. Kembali ke menu utama.")
+    return False
+
+
 def tambah_film_interaktif(bioskop):
     judul = tanya("Judul              : ")
     genre = tanya("Genre              : ")
@@ -312,110 +328,21 @@ def menu_pelanggan(bioskop):
             print(f"[GAGAL] {e}")
 
 
-# mode demo otomatis
-def jalankan_demo():
-    """Menjalankan skenario penggunaan otomatis, lengkap dengan hasilnya."""
-    bioskop = Bioskop()
-    isi_data_awal(bioskop)
-    # J01, J02: Studio 1 (Reguler) besok | J03: Studio 2 (Reguler) besok
-    # J04: Studio 3 (Premiere) besok     | J05, J06: Studio 3 (Premiere) Sabtu
-    # J07: Studio 1 (Reguler) Sabtu
-    j1, j2, j3, j4, j5, j6, j7 = bioskop.daftar_jadwal
-    film1 = bioskop.daftar_film[0]          # HAMKA: AWAL MULA (VOL 3)
-    studio1 = bioskop.daftar_studio[0]
-    studio2 = bioskop.daftar_studio[1]
-
-    def ket(j):
-        """Keterangan singkat jadwal: studio, tipe, jenis hari, harga per kursi."""
-        return (f"{j.studio.nama} ({j.studio.tipe}, {hari_tayang(j)}, "
-                f"{rupiah(j.harga_tiket())}/kursi)")
-
-    def coba(judul, fungsi):
-        print(f"\n--- {judul}")
-        try:
-            hasil = fungsi()
-            print(f"    [OK] {hasil if hasil is not None else ''}".rstrip())
-            return hasil
-        except (ValueError, TypeError) as e:
-            print(f"    [DITOLAK] {e}")
-
-    garis("DEMO SKENARIO PENGGUNAAN")
-    print("Studio:")
-    for s in bioskop.daftar_studio:
-        print(f"  {s}")
-    print()
-    tampil_harga()
-    print("\nJadwal awal:")
-    tampil_jadwal(bioskop.daftar_jadwal)
-
-    budi = bioskop.daftar_pelanggan_baru("Budi", "081234567890", 20)
-    dina = bioskop.daftar_pelanggan_baru("Dina", "081298765432", 15)
-
-    # Film 17+ khusus untuk menguji batas usia (hanya ada di mode demo)
-    film_dewasa = bioskop.tambah_film("Malam Mencekam", "Horor", 105, 17)
-    j_dewasa = bioskop.tambah_jadwal(film_dewasa, studio2,
-                                     j3.waktu_mulai.replace(hour=22))
-
-    coba("Admin: tambah jadwal bentrok (Studio 1, 1 jam setelah J01, film durasi 116m)",
-         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai + timedelta(hours=1)))
-    coba("Admin: tambah jadwal studio sama, jam kosong (22:00)",
-         lambda: bioskop.tambah_jadwal(film1, studio1, j1.waktu_mulai.replace(hour=22)))
-
-    j1.tampilkan_denah()
-    pm = coba(f"Pelanggan: pesan A5 dan A6 di {ket(j1)}",
-              lambda: budi.pesan_tiket(j1, ["A5", "A6"]))
-    if pm:
-        for t in pm.daftar_tiket:
-            t.cetak_tiket()
-        print(f"    Total: {rupiah(pm.hitung_total())}")
-
-    coba("Pelanggan: pesan kursi A5 yang sudah terisi",
-         lambda: budi.pesan_tiket(j1, ["A5"]))
-    coba("Pelanggan usia 15: pesan film rating 17+",
-         lambda: dina.pesan_tiket(j_dewasa, ["A1"]))
-    coba("Pelanggan: pesan 7 kursi sekaligus",
-         lambda: budi.pesan_tiket(j2, [f"B{n}" for n in range(1, 8)]))
-
-    # Empat kombinasi harga: Reguler/Premiere x hari biasa/akhir pekan
-    # (J01 sudah dipesan di atas; di bawah ini jadwal lain, 1 kursi tiap jadwal)
-    coba(f"Pelanggan: 1 kursi di {ket(j4)}",
-         lambda: rupiah(budi.pesan_tiket(j4, ["A1"]).hitung_total()))
-    coba(f"Pelanggan: 1 kursi di {ket(j5)}",
-         lambda: rupiah(budi.pesan_tiket(j5, ["A1"]).hitung_total()))
-    coba(f"Pelanggan: 1 kursi di {ket(j7)}",
-         lambda: rupiah(dina.pesan_tiket(j7, ["A1"]).hitung_total()))
-
-    coba("Pelanggan: batalkan tiket lebih dari 1 jam sebelum tayang",
-         lambda: budi.batalkan_tiket(pm.daftar_tiket[0].id_tiket).ringkas())
-    coba("Pelanggan: batalkan tiket kurang dari 1 jam sebelum tayang",
-         lambda: budi.batalkan_tiket(pm.daftar_tiket[1].id_tiket,
-                                     sekarang=j1.waktu_mulai - timedelta(minutes=30)))
-
-    print("\n--- Riwayat pemesanan Budi:")
-    budi.lihat_riwayat()
-    j1.tampilkan_denah()
-
-
 # menu utama
 def main():
-    if "--demo" in sys.argv:
-        jalankan_demo()
-        return
-
     bioskop = Bioskop()
     isi_data_awal(bioskop)
     print("Selamat datang di Sistem Pemesanan Tiket Bioskop")
     try:
         while True:
             garis("MENU UTAMA")
-            print("1. Admin\n2. Pelanggan\n3. Jalankan demo otomatis\n0. Keluar")
+            print("1. Admin\n2. Pelanggan\n0. Keluar")
             pilih = tanya("Pilih: ")
             if pilih == "1":
-                menu_admin(bioskop)
+                if masuk_admin():
+                    menu_admin(bioskop)
             elif pilih == "2":
                 menu_pelanggan(bioskop)
-            elif pilih == "3":
-                jalankan_demo()
             elif pilih == "0":
                 break
             else:
